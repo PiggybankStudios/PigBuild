@@ -9,9 +9,13 @@ Description:
 	** and killing or monitoring their state
 */
 
+//TODO: One UNIX: We need to strip quotes and unescape characters inside because that's what the shell did for us before!
 //TODO: Do we want some way to switch back to using `system(...)` instead of CreateProcessW and posix_spawnp?
 //TODO: Figure out how we want to handle stdout converstion from UTF-16/USC2 in some programs on Windows
 //      The current approach in ConvertWin32CodepageBufferToUtf8 is probablty not good
+//TODO: Add an option for measuring the execution time and returning it somewhere
+//TODO: Add an option to silence stdout and/or stderr without needing to provide a Str* ?
+//TODO: Add an option for spawning a thread and running the program asynchronously
 
 #ifndef _PIG_BUILD_RUN_H
 #define _PIG_BUILD_RUN_H
@@ -37,13 +41,13 @@ struct PigRunArgs
 	const char* errorMsg;
 	bool ignoreFailure; //(similar to PigRunIgnoreFailures) Allows continued execution after a failure exit code (the default behavior is to exit the build)
 	bool printCmd; //(similar to PigBuildDebugMode) Prints infrmation about what arguments matched tags and then the full argument string to the console as ">> [CMD]"
+	bool printTags;
 	bool printExitCode;
 	bool dryRun; //Don't actually run the command, filter the args and print the command that would have run as ">> [CMD]"
 	bool runInShell;
 	Str* stdoutPntr;
 	Str* stderrPntr;
 	bool dontAutoAddExeTag;
-	//TODO: silent? no_stdout? no_stderr?
 };
 typedef struct { PigRunArgs wrapped; } PigRunArgs_wrapper;
 #define Pig_Run(executablePathNt, ...) PigRunStr(MakeStrNt(executablePathNt), INIT(PigRunArgs_wrapper){{ __VA_ARGS__ }}.wrapped)
@@ -64,6 +68,28 @@ int PigRunStr(Str executablePath, PigRunArgs args)
 		? FilterAndJoinCliArgsList(executablePath, &args.args, &exeTags)
 		: CopyStr(executablePath);
 	
+	if (args.printTags)
+	{
+		PrintLine("Running \"%.*s\" with %llu tag%s to match against %llu arg%s",
+			StrPrint(executablePath),
+			exeTags.length, Plural(exeTags.length, "s"),
+			args.args.array.length, Plural(args.args.array.length, "s")
+		);
+		for (u64 tIndex = 0; tIndex < args.tags.length; tIndex++) { PrintLine("\t%.*s", StrPrint(args.tags.strings[tIndex])); }
+		for (u64 aIndex = 0; aIndex < args.args.array.length; aIndex++)
+		{
+			CliArg* arg = &args.args.array.args[aIndex];
+			if (!DoTagsMatch(&exeTags, &arg->includeTags, &arg->excludeTags))
+			{
+				PrintLine("Argument \"%.*s\" \"%.*s\" did not match tags. It has %llu tag%s",
+					StrPrint(arg->format), StrPrint(arg->value),
+					arg->includeTags.length + arg->excludeTags.length, Plural(arg->includeTags.length + arg->excludeTags.length, "s")
+				);
+				for (u64 tIndex = 0; tIndex < arg->includeTags.length; tIndex++) { PrintLine("\tInclude: %.*s", StrPrint(arg->includeTags.strings[tIndex])); }
+				for (u64 tIndex = 0; tIndex < arg->excludeTags.length; tIndex++) { PrintLine("\tExclude: %.*s", StrPrint(arg->excludeTags.strings[tIndex])); }
+			}
+		}
+	}
 	if (PigBuildDebugMode || args.printCmd)
 	{
 		u64 numMatchingArgs = GetNumMatchingArgs(&args.args, &exeTags);
@@ -406,6 +432,7 @@ int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 	GrowArray_CStr(&argvCStrs, argvStrs.length);
 	for (u64 sIndex = 0; sIndex < argvStrs.length; sIndex++)
 	{
+		//TODO: We need to strip quotes and unescape characters inside because that's what the shell did for us before!
 		AddValueArray_CStr(&argvCStrs, argvStrs.strings[sIndex].chars);
 	}
 	AddValueArray_CStr(&argvCStrs, nullptr);

@@ -214,12 +214,9 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 	{
 		//Add our root folder and app folder to include dirs BEFORE directories from FillPigCoreFlags
 		// This is important to ensure we use our own build_config.h instead of the one living in PigCore for tests
-		AddTaggedArgNt(&commonCompilerFlags,  T_MSVC_CL, CL_INCLUDE_DIR,    "[ROOT]");
-		AddTaggedArgNt(&commonCompilerFlags,  T_CLANG,   CLANG_INCLUDE_DIR, "[ROOT]");
-		AddTaggedArgStr(&commonCompilerFlags, T_MSVC_CL, CL_INCLUDE_DIR,    appFolderPath);
-		AddTaggedArgStr(&commonCompilerFlags, T_CLANG,   CLANG_INCLUDE_DIR, appFolderPath);
-		AddTaggedArgNt(&commonCompilerFlags,  T_MSVC_CL, CL_INCLUDE_DIR,    "gen");
-		AddTaggedArgNt(&commonCompilerFlags,  T_CLANG,   CLANG_INCLUDE_DIR, "gen");
+		AddIncludeDirArgLit(&commonCompilerFlags, "[ROOT]");
+		AddIncludeDirArgStr(&commonCompilerFlags, appFolderPath);
+		AddIncludeDirArgLit(&commonCompilerFlags, "gen");
 		
 		FillPigCoreFlags(&commonCompilerFlags, &commonLinkerFlags, StrLit("[ROOT]/core"));
 	}
@@ -249,13 +246,16 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			AddArgList(&cmd, &commonLinkerFlags);
 			AddArgNt(&cmd, CLI_QUOTED_ARG, "Shlwapi.lib"); //Needed for PathFileExistsA
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_C);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_MSVC_CL);
 			AddTag(&tags, T_WINDOWS);
 			AddTag(&tags, T_LANG_C);
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, StrLit("Failed to build piggen.exe!"));
+			Pig_Run("cl",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build piggen.exe!"
+			);
 			AssertFileExist(piggenExePath, true);
 			WriteLine("[Built piggen.exe for Windows!]");
 		}
@@ -268,23 +268,24 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			WriteLine("\n[Building piggen for Linux...]");
 			IF_NOT_LINUX(MakeAndMoveIntoLinuxFolder());
 			
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, piggenMainPath.chars,
+				CLANG_OUTPUT_FILE, piggenExePath.chars,
+				nullptr
+			);
 			cmd.pathSepChar = '/';
 			IF_NOT_LINUX(cmd.rootDirPath = StrLit("../.."));
-			AddArgStr(&cmd, CLI_QUOTED_ARG, piggenMainPath);
-			AddArgStr(&cmd, CLANG_OUTPUT_FILE, piggenExePath);
 			AddArgList(&cmd, &commonCompilerFlags);
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_C);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_LINUX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_C);
 			
-			Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
-			RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, StrLit("Failed to build piggen!"));
+			Pig_Run(BUILDING_ON_LINUX ? "clang" : EXE_WSL_CLANG,
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build piggen!"
+			);
 			AssertFileExist(piggenExePath, true);
 			WriteLine("[Built piggen for Linux!]");
 			
@@ -298,21 +299,26 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 		{
 			WriteLine("\n[Building piggen for OSX...]");
 			
-			CliArgs cmd = EMPTY;
-			AddArgNt(&cmd, CLANG_OUTPUT_FILE, "piggen");
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLANG_OUTPUT_FILE, "piggen",
+				nullptr
+			);
 			AddArgList(&cmd, &commonCompilerFlags);
 			AddArgList(&cmd, &commonLinkerFlags);
-			AddArgNt(&cmd, CLANG_LANGUAGE, "objective-c");
-			AddArgStr(&cmd, CLI_QUOTED_ARG, piggenMainPath);
+			AddValueCliArgsVa(&cmd,
+				CLANG_LANGUAGE, "objective-c",
+				CLI_QUOTED_ARG, piggenMainPath.chars,
+				nullptr
+			);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_OSX T_UNIX T_LANG_OBJECTIVEC);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_OSX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_OBJECTIVEC);
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_CLANG), tags, &cmd, StrLit("Failed to build piggen!"));
+			Pig_Run("clang",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build piggen!"
+			);
 			AssertFileExist(StrLit("piggen"), true);
 			WriteLine("[Built piggen for OSX!]");
 		}
@@ -329,27 +335,33 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 		#define PIGGEN_OUTPUT_FOLDER "-o=\"[VAL]\""
 		#define PIGGEN_EXCLUDE_FOLDER "-e=\"[VAL]\""
 		
-		CliArgs cmd = EMPTY;
-		AddArgNt(&cmd, CLI_QUOTED_ARG, "..");
-		AddArgNt(&cmd, PIGGEN_OUTPUT_FOLDER, "gen/");
+		CliArgs cmd = MakeValueCliArgsVa(
+			CLI_QUOTED_ARG, "..",
+			
+			PIGGEN_OUTPUT_FOLDER, "gen/",
+			
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/.git/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/build/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/data/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/media/",
+			
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/base/base_defines_check.h",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/piggen/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/third_party/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/wasm/std/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/.git/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/build/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/media/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/template/",
+			PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/fuzzing/",
+			
+			nullptr
+		);
 		
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/.git/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/build/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/data/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/media/");
-		
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/base/base_defines_check.h");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/piggen/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/third_party/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/src/wasm/std/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/.git/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/build/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/media/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/template/");
-		AddArgNt(&cmd, PIGGEN_EXCLUDE_FOLDER, "[ROOT]/core/fuzzing/");
-		
-		Str runnablePiggenExePath = StrLit(EXEC_PROGRAM_IN_FOLDER_PREFIX "piggen" EXE_EXT);
-		RunCliProgramAndExitOnFailure(runnablePiggenExePath, &cmd, StrLit("piggen" EXE_EXT " Failed!"));
+		Pig_Run(EXEC_PROGRAM_IN_FOLDER_PREFIX "piggen" EXE_EXT,
+			.args=cmd,
+			.errorMsg="piggen" EXE_EXT " Failed!"
+		);
 	}
 	
 	// +--------------------------------------------------------------+
@@ -361,24 +373,30 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 	{
 		WriteLine("\n[Generating Protobuf...]");
 		
-		CliArgs proto_CommonFlags = EMPTY;
-		AddArgNt(&proto_CommonFlags, PROTOC_PLUGIN_EXE_PATH, "[ROOT]/core/src/third_party/_tools/linux/protoc-gen-c");
-		AddArgNt(&proto_CommonFlags, PROTOC_ERROR_FORMAT, "msvs");
-		AddArgNt(&proto_CommonFlags, PROTOC_PROTO_PATH, "[ROOT]/core");
+		CliArgs proto_CommonFlags = MakeValueCliArgsVa(
+			PROTOC_PLUGIN_EXE_PATH, "[ROOT]/core/src/third_party/_tools/linux/protoc-gen-c",
+			PROTOC_ERROR_FORMAT, "msvs",
+			PROTOC_PROTO_PATH, "[ROOT]/core",
+			nullptr
+		);
 		
 		//NOTE: For some reason when [ROOT] folder is given as the first proto_path it likes to make a folder next to the .proto file with the name of the folder it resides in (like making "parse" folder next to "parse/parse_proto_google_types.proto")
 		//      To counteract this, we add the primary folder proto_path first THEN add proto_CommonFlags which includes [ROOT] as a place to look for import resolves
 		
 		//TODO: Rather than manually running on a specific set of .proto files, we should resursively search the folders and find all .proto files
 		{
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				PROTOC_PROTO_PATH, "[ROOT]/app",
+				PROTOC_C_OUT_PATH, "[ROOT]/app",
+				CLI_QUOTED_ARG, "[ROOT]/app/osm_pbf.proto",
+				nullptr
+			);
 			cmd.pathSepChar = '/';
-			AddArgNt(&cmd, PROTOC_PROTO_PATH, "[ROOT]/app");
 			AddArgList(&cmd, &proto_CommonFlags);
-			AddArgNt(&cmd, PROTOC_C_OUT_PATH, "[ROOT]/app");
-			AddArgNt(&cmd, CLI_QUOTED_ARG, "[ROOT]/app/osm_pbf.proto");
-			Str protocExe = MakeStrNt(BUILDING_ON_WINDOWS ? "wsl protoc" : "protoc");
-			RunCliProgramAndExitOnFailure(protocExe, &cmd, StrLit("protoc Failed on osm_pbf.proto!"));
+			Pig_Run(BUILDING_ON_WINDOWS ? "wsl protoc" : "protoc",
+				.args=cmd,
+				.errorMsg="protoc Failed on osm_pbf.proto!"
+			);
 		}
 	}
 	
@@ -395,28 +413,31 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			InitializeMsvcIf(StrLit("../core"), &isMsvcInitialized);
 			PrintLine("[Building tracy.dll for Windows...]");
 			
-			CliArgs cmd = EMPTY;
-			// AddArg(&cmd, CL_COMPILE);
-			AddArgNt(&cmd, CLI_QUOTED_ARG, "[ROOT]/core/third_party/tracy/TracyClient.cpp");
-			AddArgNt(&cmd, CL_INCLUDE_DIR, "[ROOT]/core/third_party/tracy");
-			AddArgNt(&cmd, CL_BINARY_FILE, "tracy.dll");
-			AddArgNt(&cmd, CL_DEFINE, "TRACY_ENABLE");
-			AddArgNt(&cmd, CL_DEFINE, "TRACY_EXPORTS");
-			AddArgNt(&cmd, CL_CONFIGURE_EXCEPTION_HANDLING, "s"); //enable stack-unwinding
-			AddArgNt(&cmd, CL_CONFIGURE_EXCEPTION_HANDLING, "c"); //extern "C" functions don't through exceptions
+			CliArgs cmd = MakeValueCliArgsVa(
+				// CL_COMPILE, "",
+				CLI_QUOTED_ARG, "[ROOT]/core/third_party/tracy/TracyClient.cpp",
+				CL_INCLUDE_DIR, "[ROOT]/core/third_party/tracy",
+				CL_BINARY_FILE, "tracy.dll",
+				CL_DEFINE, "TRACY_ENABLE",
+				CL_DEFINE, "TRACY_EXPORTS",
+				CL_CONFIGURE_EXCEPTION_HANDLING, "s", //enable stack-unwinding
+				CL_CONFIGURE_EXCEPTION_HANDLING, "c", //extern "C" functions don't through exceptions
+				nullptr
+			);
 			AddArgList(&cmd, &commonCompilerFlags);
 			if (DUMP_ASSEMBLY) { AddArgNt(&cmd, CL_ASSEMB_LISTING_FILE, "tracy.asm"); }
 			AddArg(&cmd, CL_LINK);
 			AddArg(&cmd, LINK_BUILD_DLL);
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_CPP);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_MSVC_CL);
-			AddTag(&tags, T_WINDOWS);
-			AddTag(&tags, T_LANG_CPP);
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, StrLit("Failed to build tracy.dll!"));
+			Pig_Run("cl",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build tracy.dll!"
+			);
 			AssertFileExist(StrLit("tracy.dll"), true);
 			WriteLine("[Built tracy.dll for Windows!]");
 		}
@@ -429,31 +450,35 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			WriteLine("\n[Building tracy.so for Linux...]");
 			IF_NOT_LINUX(MakeAndMoveIntoLinuxFolder());
 			
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, "[ROOT]/core/third_party/tracy/TracyClient.cpp",
+				CLANG_INCLUDE_DIR, "[ROOT]/core/third_party/tracy",
+				CLANG_OUTPUT_FILE, "tracy.so",
+				CLANG_BUILD_SHARED_LIB, "",
+				CLANG_fPIC, "",
+				CLANG_DEFINE, "TRACY_ENABLE",
+				CLANG_DEFINE, "TRACY_EXPORTS",
+				nullptr
+			);
 			cmd.pathSepChar = '/';
 			IF_NOT_LINUX(cmd.rootDirPath = StrLit("../.."));
-			AddArgNt(&cmd, CLI_QUOTED_ARG, "[ROOT]/core/third_party/tracy/TracyClient.cpp");
-			AddArgNt(&cmd, CLANG_INCLUDE_DIR, "[ROOT]/core/third_party/tracy");
-			AddArgNt(&cmd, CLANG_OUTPUT_FILE, "tracy.so");
-			AddArg(&cmd, CLANG_BUILD_SHARED_LIB);
-			AddArg(&cmd, CLANG_fPIC);
-			AddArgNt(&cmd, CLANG_DEFINE, "TRACY_ENABLE");
-			AddArgNt(&cmd, CLANG_DEFINE, "TRACY_EXPORTS");
 			AddArgList(&cmd, &commonCompilerFlags);
 			AddArgList(&cmd, &commonLinkerFlags);
-			AddArgNt(&cmd, CLANG_DISABLE_WARNING, CLANG_WARNING_SHADOWING); // declaration shadows a local variable
-			AddArgNt(&cmd, CLANG_DISABLE_WARNING, CLANG_WARNING_MISSING_FIELD_INITIALIZERS); // missing field 'extra' initializer
-			AddArgNt(&cmd, CLANG_DISABLE_WARNING, CLANG_WARNING_MISSING_FALLTHROUGH_IN_SWITCH); // unannotated fall-through between switch labels
+			AddValueCliArgsVa(&cmd, 
+				CLANG_DISABLE_WARNING, CLANG_WARNING_SHADOWING, // declaration shadows a local variable
+				CLANG_DISABLE_WARNING, CLANG_WARNING_MISSING_FIELD_INITIALIZERS, // missing field 'extra' initializer
+				CLANG_DISABLE_WARNING, CLANG_WARNING_MISSING_FALLTHROUGH_IN_SWITCH, // unannotated fall-through between switch labels
+				nullptr
+			);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_CPP);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_LINUX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_CPP);
 			
-			Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
-			RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, StrLit("Failed to build tracy.so!"));
+			Pig_Run(BUILDING_ON_LINUX ? "clang" : EXE_WSL_CLANG,
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build tracy.so!"
+			);
 			AssertFileExist(StrLit("tracy.so"), true);
 			WriteLine("[Built tracy.so for Linux!]");
 			
@@ -463,8 +488,11 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 	}
 	if (PROFILING_ENABLED)
 	{
-		AddTaggedArgNt(&commonLinkerFlags, T_MSVC_CL, CLI_QUOTED_ARG, "tracy" LIB_EXT);
-		AddTaggedArgNt(&commonLinkerFlags, T_CLANG,   CLI_QUOTED_ARG, "tracy" LIB_EXT);
+		AddTaggedCliArgsVa(&commonLinkerFlags,
+			T_MSVC_CL, CLI_QUOTED_ARG, "tracy" LIB_EXT,
+			T_CLANG,   CLI_QUOTED_ARG, "tracy" LIB_EXT,
+			nullptr
+		);
 	}
 	
 	// +--------------------------------------------------------------+
@@ -552,19 +580,23 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			Str realHeaderPath = ResolveRootTo(headerPath, StrLit(".."));
 			Str realShaderPath = ResolveRootTo(shaderPath, StrLit(".."));
 			
-			CliArgs cmd = EMPTY;
-			AddArgNt(&cmd, SHDC_FORMAT, "sokol_impl");
-			AddArgNt(&cmd, SHDC_ERROR_FORMAT, "msvc");
-			// AddArg(&cmd, SHDC_REFLECTION);
-			IF_INTEL(AddArgNt(&cmd, SHDC_SHADER_LANGUAGES, "hlsl5:glsl430:metal_macos"));
-			IF_ARM(AddArgNt(&cmd, SHDC_SHADER_LANGUAGES, "hlsl5:glsl310es:metal_macos"));
-			AddArgStr(&cmd, SHDC_INPUT, shaderPath);
-			AddArgStr(&cmd, SHDC_OUTPUT, headerPath);
+			CliArgs cmd = MakeValueCliArgsVa(
+				SHDC_FORMAT, "sokol_impl",
+				SHDC_ERROR_FORMAT, "msvc",
+				// SHDC_REFLECTION, "",
+				SHDC_SHADER_LANGUAGES, BUILDING_ON_INTEL ? "hlsl5:glsl430:metal_macos" : "hlsl5:glsl310es:metal_macos",
+				SHDC_INPUT,  shaderPath.chars,
+				SHDC_OUTPUT, headerPath.chars,
+				nullptr
+			);
 			
 			PrintLine("Generating \"%.*s\"...", StrPrint(realHeaderPath));
 			Str shdcExe = JoinPaths(StrLit("../core"), StrLit(EXE_SHDC));
 			FixPathSlashes(shdcExe, PATH_SEP_CHAR);
-			RunCliProgramAndExitOnFailure(shdcExe, &cmd, StrLit(EXE_SHDC_NAME " failed on TODO:!"));
+			Pig_Run(shdcExe.chars,
+				.args=cmd,
+				.errorMsg=FormatStr(EXE_SHDC_NAME " failed to cross-compile %.*s!", StrPrint(shaderPath)).chars
+			);
 			AssertFileExist(realHeaderPath, true);
 			
 			ScrapeShaderHeaderFileAndAddExtraInfo(realHeaderPath, realShaderPath);
@@ -597,20 +629,23 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			{
 				Str objPath = findContext.objPaths.strings[sIndex];
 				
-				CliArgs cmd = EMPTY;
-				AddArg(&cmd, CL_COMPILE);
-				AddArgStr(&cmd, CLI_QUOTED_ARG, sourcePath);
-				AddArgStr(&cmd, CL_OBJ_FILE, objPath);
-				AddArgStr(&cmd, CL_INCLUDE_DIR, headerDirectory);
+				CliArgs cmd = MakeValueCliArgsVa(
+					CL_COMPILE, "",
+					CLI_QUOTED_ARG, sourcePath.chars,
+					CL_OBJ_FILE,    objPath.chars,
+					CL_INCLUDE_DIR, headerDirectory.chars,
+					nullptr
+				);
 				AddArgList(&cmd, &commonCompilerFlags);
 				
-				StrArray tags = EMPTY;
+				StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_C);
 				AddStrArray(&tags, &commonTags);
-				AddTag(&tags, T_MSVC_CL);
-				AddTag(&tags, T_WINDOWS);
-				AddTag(&tags, T_LANG_C);
 				
-				RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, FormatStr("Failed to build %.*s for Windows!", StrPrint(sourcePath)));
+				Pig_Run("cl",
+					.tags=tags,
+					.args=cmd,
+					.errorMsg=FormatStr("Failed to build %.*s for Windows!", StrPrint(sourcePath)).chars
+				);
 				AssertFileExist(objPath, true);
 			}
 			
@@ -627,25 +662,26 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 				// Str fixedHeaderDirectory = BUILDING_ON_LINUX ? CopyStr(headerDirectory) : JoinStrings2(StrLit("../"), headerDirectory, false);
 				// FixPathSlashes(fixedHeaderDirectory, '/');
 				
-				CliArgs cmd = EMPTY;
+				CliArgs cmd = MakeValueCliArgsVa(
+					CLANG_COMPILE, "",
+					CLI_QUOTED_ARG, sourcePath.chars,
+					CLANG_OUTPUT_FILE, oPath.chars,
+					CLANG_INCLUDE_DIR, headerDirectory.chars,
+					CLANG_DISABLE_WARNING, "unused-command-line-argument", //Clang likes to warn about _lib_debug/_lib_release library folder being unused
+					nullptr
+				);
 				cmd.pathSepChar = '/';
 				IF_NOT_LINUX(cmd.rootDirPath = StrLit("../.."));
-				AddArg(&cmd, CLANG_COMPILE);
-				AddArgStr(&cmd, CLI_QUOTED_ARG, sourcePath);
-				AddArgStr(&cmd, CLANG_OUTPUT_FILE, oPath);
-				AddArgStr(&cmd, CLANG_INCLUDE_DIR, headerDirectory);
-				AddArgNt(&cmd, CLANG_DISABLE_WARNING, "unused-command-line-argument"); //Clang likes to warn about _lib_debug/_lib_release library folder being unused
 				AddArgList(&cmd, &commonCompilerFlags);
 				
-				StrArray tags = EMPTY;
+				StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_C);
 				AddStrArray(&tags, &commonTags);
-				AddTag(&tags, T_CLANG);
-				AddTag(&tags, T_LINUX);
-				AddTag(&tags, T_UNIX);
-				AddTag(&tags, T_LANG_C);
 				
-				Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
-				RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, FormatStr("Failed to build %.*s for Linux!", StrPrint(sourcePath)));
+				Pig_Run(BUILDING_ON_LINUX ? "clang" : EXE_WSL_CLANG,
+					.tags=tags,
+					.args=cmd,
+					.errorMsg=FormatStr("Failed to build %.*s for Linux!", StrPrint(sourcePath)).chars
+				);
 				AssertFileExist(oPath, true);
 				
 				IF_NOT_LINUX(PopOutOfLinuxFolder());
@@ -658,23 +694,25 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			{
 				Str oPath = findContext.oPaths.strings[sIndex];
 				
-				CliArgs cmd = EMPTY;
+				CliArgs cmd = MakeValueCliArgsVa(
+					CLANG_COMPILE, "",
+					CLI_QUOTED_ARG, sourcePath.chars,
+					CLANG_OUTPUT_FILE, oPath.chars,
+					CLANG_INCLUDE_DIR, headerDirectory.chars,
+					CLANG_DISABLE_WARNING, "unused-command-line-argument", //Clang likes to warn about _lib_debug/_lib_release library folder being unused
+					nullptr
+				);
 				cmd.pathSepChar = '/';
-				AddArg(&cmd, CLANG_COMPILE);
-				AddArgStr(&cmd, CLI_QUOTED_ARG, sourcePath);
-				AddArgStr(&cmd, CLANG_OUTPUT_FILE, oPath);
-				AddArgStr(&cmd, CLANG_INCLUDE_DIR, headerDirectory);
-				AddArgNt(&cmd, CLANG_DISABLE_WARNING, "unused-command-line-argument"); //Clang likes to warn about _lib_debug/_lib_release library folder being unused
 				AddArgList(&cmd, &commonCompilerFlags);
 				
-				StrArray tags = EMPTY;
+				StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_OSX T_UNIX T_LANG_OBJECTIVEC);
 				AddStrArray(&tags, &commonTags);
-				AddTag(&tags, T_CLANG);
-				AddTag(&tags, T_OSX);
-				AddTag(&tags, T_UNIX);
-				AddTag(&tags, T_LANG_OBJECTIVEC);
 				
-				RunCliProgramAndExitOnFailureTags(StrLit(EXE_CLANG), tags, &cmd, FormatStr("Failed to build %.*s for OSX!", StrPrint(sourcePath)));
+				Pig_Run("clang",
+					.tags=tags,
+					.args=cmd,
+					.errorMsg=FormatStr("Failed to build %.*s for OSX!", StrPrint(sourcePath)).chars
+				);
 				AssertFileExist(oPath, true);
 			}
 		}
@@ -701,24 +739,24 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			InitializeMsvcIf(StrLit("../core"), &isMsvcInitialized);
 			WriteLine("\n[Building pig_core.dll for Windows...]");
 			
-			CliArgs cmd = EMPTY;
-			AddArgStr(&cmd, CLI_QUOTED_ARG, pigCoreDllMainPath);
-			AddArgNt(&cmd, CL_BINARY_FILE, "pig_core.dll");
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, pigCoreDllMainPath.chars,
+				CL_BINARY_FILE, "pig_core.dll",
+				nullptr
+			);
 			AddArgList(&cmd, &commonCompilerFlags);
 			if (DUMP_ASSEMBLY) { AddArgNt(&cmd, CL_ASSEMB_LISTING_FILE, "pig_core.asm"); }
-			AddArg(&cmd, CL_LINK);
-			AddArg(&cmd, LINK_BUILD_DLL);
+			AddCliArgsVa(&cmd, CL_LINK, LINK_BUILD_DLL);
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_C T_PIG_CORE T_LIBRARY);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_MSVC_CL);
-			AddTag(&tags, T_WINDOWS);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_PIG_CORE);
-			AddTag(&tags, T_LIBRARY);
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, StrLit("Failed to build pig_core.dll!"));
+			Pig_Run("cl",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build pig_core.dll!"
+			);
 			AssertFileExist(StrLit("pig_core.dll"), true);
 			WriteLine("[Built pig_core.dll for Windows!]");
 		}
@@ -731,27 +769,26 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			WriteLine("\n[Building libpig_core.so for Linux...]");
 			IF_NOT_LINUX(MakeAndMoveIntoLinuxFolder());
 			
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, pigCoreDllMainPath.chars,
+				CLANG_OUTPUT_FILE, "libpig_core.so",
+				CLANG_BUILD_SHARED_LIB, "",
+				CLANG_fPIC, "",
+				nullptr
+			);
 			cmd.pathSepChar = '/';
 			IF_NOT_LINUX(cmd.rootDirPath = StrLit("../.."));
-			AddArgStr(&cmd, CLI_QUOTED_ARG, pigCoreDllMainPath);
-			AddArgNt(&cmd, CLANG_OUTPUT_FILE, "libpig_core.so");
-			AddArg(&cmd, CLANG_BUILD_SHARED_LIB);
-			AddArg(&cmd, CLANG_fPIC);
 			AddArgList(&cmd, &commonCompilerFlags);
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_C T_PIG_CORE T_LIBRARY);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_LINUX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_PIG_CORE);
-			AddTag(&tags, T_LIBRARY);
 			
-			Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
-			RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, StrLit("Failed to build libpig_core.so!"));
+			Pig_Run(BUILDING_ON_LINUX ? "clang" : EXE_WSL_CLANG,
+				.tags=tags,
+				.args=cmd,
+				.errorMsg="Failed to build libpig_core.so!"
+			);
 			AssertFileExist(StrLit("libpig_core.so"), true);
 			WriteLine("[Built libpig_core.so for Linux!]");
 			
@@ -761,7 +798,7 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 		if (BUILD_OSX)
 		{
 			//TODO: Add OSX support
-			WriteLine_E("OSX version of building libpig_core.so has not been implemented yet!");
+			WriteLine_E("OSX version of building pig_core.dylib has not been implemented yet!");
 			exit(8);
 		}
 	}
@@ -786,16 +823,23 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			if (!DoesFileExist(StrLit("resources.res")))
 			{
 				WriteLine("Generating resources.res...");
-				CliArgs rcCmd = EMPTY;
-				AddArg(&rcCmd, RC_NO_LOGO);
-				AddArgNt(&rcCmd, RC_OUTPUT_FILE, "resources.res");
-				AddArgStr(&rcCmd, CLI_QUOTED_ARG, JoinPaths(appFolderPath, StrLit("win_resources.rc")));
-				RunCliProgramAndExitOnFailure(StrLit(EXE_MSVC_RC), &rcCmd, StrLit("Failed to generate resources.res for Windows embedded icon in .exe!"));
+				CliArgs rcCmd = MakeValueCliArgsVa(
+					RC_NO_LOGO, "",
+					RC_OUTPUT_FILE, "resources.res",
+					CLI_QUOTED_ARG, JoinPaths(appFolderPath, StrLit("win_resources.rc")).chars,
+					nullptr
+				);
+				Pig_Run("rc",
+					.args=rcCmd,
+					.errorMsg="Failed to generate resources.res for Windows embedded icon in .exe!"
+				);
 			}
 			
-			CliArgs cmd = EMPTY;
-			AddArgStr(&cmd, CLI_QUOTED_ARG, platformMainPath);
-			AddArgStr(&cmd, CL_BINARY_FILE, filenameAppExe);
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, platformMainPath.chars,
+				CL_BINARY_FILE, filenameAppExe.chars,
+				nullptr
+			);
 			AddArgList(&cmd, &commonCompilerFlags);
 			if (DUMP_ASSEMBLY) { AddArgStr(&cmd, CL_ASSEMB_LISTING_FILE, ChangePathExtension(filenameAppExe, StrLit(".asm"), true)); }
 			AddArg(&cmd, CL_LINK);
@@ -803,19 +847,15 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			if (!BUILD_INTO_SINGLE_UNIT) { AddArgNt(&cmd, CLI_QUOTED_ARG, "pig_core.lib"); }
 			AddArgNt(&cmd, CLI_QUOTED_ARG, "resources.res");
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_C T_PROGRAM);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_MSVC_CL);
-			AddTag(&tags, T_WINDOWS);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_PROGRAM);
-			if (BUILD_INTO_SINGLE_UNIT)
-			{
-				AddTag(&tags, T_PIG_CORE);
-				AddTag(&tags, T_SHADER_OBJS);
-			}
+			if (BUILD_INTO_SINGLE_UNIT) { SplitStrIntoArrayLit(&tags, false, "|", T_PIG_CORE T_SHADER_OBJS); }
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, FormatStr("Failed to build %.*s on Windows!", StrPrint(filenameAppExe)));
+			Pig_Run("cl",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg=FormatStr("Failed to build %.*s on Windows!", StrPrint(filenameAppExe)).chars
+			);
 			AssertFileExist(filenameAppExe, true);
 			PrintLine("[Built %.*s for Windows!]", StrPrint(filenameAppExe));
 		}
@@ -828,32 +868,29 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			PrintLine("\n[Building %.*s for Linux...]", StrPrint(filenameAppExe));
 			IF_NOT_LINUX(MakeAndMoveIntoLinuxFolder());
 			
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLI_QUOTED_ARG, platformMainPath.chars,
+				CLANG_OUTPUT_FILE, filenameAppExe.chars,
+				// CLANG_SYSTEM_LIBRARY, "GL", //TODO: This should be getting added by PigCore flags!
+				CLANG_RPATH_DIR, ".",
+				nullptr
+			);
 			cmd.pathSepChar = '/';
 			IF_NOT_LINUX(cmd.rootDirPath = StrLit("../.."));
-			AddArgStr(&cmd, CLI_QUOTED_ARG, platformMainPath);
-			AddArgStr(&cmd, CLANG_OUTPUT_FILE, filenameAppExe);
 			AddArgList(&cmd, &commonCompilerFlags);
-			// AddArgNt(&cmd, CLANG_SYSTEM_LIBRARY, "GL"); //TODO: This should be getting added by PigCore flags!
-			AddArgNt(&cmd, CLANG_RPATH_DIR, ".");
 			if (!BUILD_INTO_SINGLE_UNIT) { AddArgNt(&cmd, CLI_QUOTED_ARG, "libpig_core.so"); }
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_C T_PROGRAM);
 			AddStrArray(&tags, &commonTags);
 			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_LINUX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_PROGRAM);
-			if (BUILD_INTO_SINGLE_UNIT)
-			{
-				AddTag(&tags, T_PIG_CORE);
-				AddTag(&tags, T_SHADER_OBJS);
-			}
+			if (BUILD_INTO_SINGLE_UNIT) { SplitStrIntoArrayLit(&tags, false, "|", T_PIG_CORE T_SHADER_OBJS); }
 			
-			Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
-			RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, FormatStr("Failed to build %.*s on Linux!", StrPrint(filenameAppExe)));
+			Pig_Run(BUILDING_ON_LINUX ? "clang" : EXE_WSL_CLANG,
+				.tags=tags,
+				.args=cmd,
+				.errorMsg=FormatStr("Failed to build %.*s on Linux!", StrPrint(filenameAppExe)).chars
+			);
 			AssertFileExist(filenameAppExe, true);
 			PrintLine("[Built %.*s for Linux!]", StrPrint(filenameAppExe));
 			
@@ -877,29 +914,27 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 				CreateAndWriteFile(platformMainMPath, FormatStr("#include \"%.*s\"\n", StrPrint(platformMainFileName)), true);
 			}
 			
-			CliArgs cmd = EMPTY;
+			CliArgs cmd = MakeValueCliArgsVa(
+				CLANG_OUTPUT_FILE, filenameAppExe.chars,
+				CLANG_RPATH_DIR, ".",
+				nullptr
+			);
 			cmd.pathSepChar = '/';
-			AddArgStr(&cmd, CLI_QUOTED_ARG, platformMainMPath);
-			AddArgStr(&cmd, CLANG_OUTPUT_FILE, filenameAppExe);
 			AddArgList(&cmd, &commonCompilerFlags);
-			AddArgNt(&cmd, CLANG_RPATH_DIR, ".");
+			AddArgStr(&cmd, CLI_QUOTED_ARG, platformMainMPath);
 			if (!BUILD_INTO_SINGLE_UNIT) { AddArgNt(&cmd, CLI_QUOTED_ARG, "libpig_core.so"); }
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_OSX T_UNIX T_LANG_OBJECTIVEC T_PROGRAM);
 			AddStrArray(&tags, &commonTags);
 			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_OSX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_OBJECTIVEC);
-			AddTag(&tags, T_PROGRAM);
-			if (BUILD_INTO_SINGLE_UNIT)
-			{
-				AddTag(&tags, T_PIG_CORE);
-				AddTag(&tags, T_SHADER_OBJS);
-			}
+			if (BUILD_INTO_SINGLE_UNIT) { SplitStrIntoArrayLit(&tags, false, "|", T_PIG_CORE T_SHADER_OBJS); }
 			
-			RunCliProgramAndExitOnFailureTags(StrLit(EXE_CLANG), tags, &cmd, FormatStr("Failed to build %.*s on OSX!", StrPrint(filenameAppExe)));
+			Pig_Run("clang",
+				.tags=tags,
+				.args=cmd,
+				.errorMsg=FormatStr("Failed to build %.*s on OSX!", StrPrint(filenameAppExe)).chars
+			);
 			AssertFileExist(filenameAppExe, true);
 			PrintLine("[Built %.*s for OSX!]", StrPrint(filenameAppExe));
 		}
@@ -930,13 +965,8 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			AddArgList(&cmd, &commonLinkerFlags);
 			AddArgNt(&cmd, CLI_QUOTED_ARG, "pig_core.lib");
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_WINDOWS T_LANG_C T_LIBRARY T_SHADER_OBJS);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_MSVC_CL);
-			AddTag(&tags, T_WINDOWS);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_LIBRARY);
-			AddTag(&tags, T_SHADER_OBJS);
 			
 			RunCliProgramAndExitOnFailureTags(StrLit(EXE_MSVC_CL), tags, &cmd, FormatStr("Failed to build %.*s!", StrPrint(filenameAppDll)));
 			AssertFileExist(filenameAppDll, true);
@@ -962,14 +992,8 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			AddArgList(&cmd, &commonCompilerFlags);
 			AddArgList(&cmd, &commonLinkerFlags);
 			
-			StrArray tags = EMPTY;
+			StrArray tags = MakeStrArrayBySplittingLit(false, "|", T_LINUX T_UNIX T_LANG_C T_LIBRARY T_SHADER_OBJS);
 			AddStrArray(&tags, &commonTags);
-			AddTag(&tags, T_CLANG);
-			AddTag(&tags, T_LINUX);
-			AddTag(&tags, T_UNIX);
-			AddTag(&tags, T_LANG_C);
-			AddTag(&tags, T_LIBRARY);
-			AddTag(&tags, T_SHADER_OBJS);
 			
 			Str clangExe = MakeStrNt(BUILDING_ON_LINUX ? EXE_CLANG : EXE_WSL_CLANG);
 			RunCliProgramAndExitOnFailureTags(clangExe, tags, &cmd, FormatStr("Failed to build %.*s!", StrPrint(filenameAppDll)));
