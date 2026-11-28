@@ -137,6 +137,30 @@ Str JoinStrArray(const StrArray* array, Str joinerStr, bool joinersAroundEmptyPa
 	return result;
 }
 
+StrArray SplitStringBySpacesOutsideQuotes(Str fullString)
+{
+	StrArray resultArray = EMPTY;
+	bool insideQuotes = false;
+	u64 prevSplitIndex = 0;
+	bool prevCharWasEscape = false;
+	for (u64 cIndex = 0; cIndex <= fullString.length; cIndex++)
+	{
+		char nextChar = (cIndex < fullString.length) ? fullString.chars[cIndex] : '\0';
+		if (!insideQuotes && (nextChar == ' ' || nextChar == '\0'))
+		{
+			Str resultStr = StrSlice(fullString, prevSplitIndex, cIndex);
+			if (resultStr.length > 0) { AddStr(&resultArray, resultStr); }
+			prevSplitIndex = cIndex+1;
+		}
+		else if (nextChar == '\"' && (!prevCharWasEscape || !insideQuotes))
+		{
+			insideQuotes = !insideQuotes;
+		}
+		prevCharWasEscape = (insideQuotes && nextChar == '\\' && !prevCharWasEscape);
+	}
+	return resultArray;
+}
+
 u64 SplitStrIntoArray(StrArray* arrayOut, bool includeEmptyParts, Str separatorStr, Str joinedStr)
 {
 	u64 numParts = 0;

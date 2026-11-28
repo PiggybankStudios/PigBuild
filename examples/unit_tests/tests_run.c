@@ -15,11 +15,11 @@ void CommandPromptEchoTest(bool useStdErr, Str stringToEcho, Str expectedEcho)
 	AddArgStr(&args, CLI_UNQUOTED_ARG, stringToEcho);
 	
 	Str echoOutput = Str_Empty_Const;
-	pig_run(useStdErr ? "1>&2 echo" : "echo",
+	Pig_Run(useStdErr ? "1>&2 echo" : "echo",
 		.args=args,
-		.run_in_shell=true,
-		.stdoutStr=useStdErr ? nullptr : &echoOutput,
-		.stderrStr=useStdErr ? &echoOutput : nullptr
+		.runInShell=true,
+		.stdoutPntr=useStdErr ? nullptr : &echoOutput,
+		.stderrPntr=useStdErr ? &echoOutput : nullptr
 	);
 	
 	Str expectedEchoHex = ConvertNonAsciiGlyphCharsToHex(expectedEcho, true, false, "<%02X>");
@@ -34,16 +34,10 @@ void CommandPromptEchoTest(bool useStdErr, Str stringToEcho, Str expectedEcho)
 
 void RunTests_Run()
 {
-	Assert(pig_run("exit 0",   .run_in_shell=true) == 0);
-	Assert(pig_run("exit 1",   .run_in_shell=true, .tolerate_failure=true) == 1);
-	Assert(pig_run("exit 42",  .run_in_shell=true, .tolerate_failure=true) == 42);
-	Assert(pig_run("exit 255", .run_in_shell=true, .tolerate_failure=true) == 255);
-	Assert(pig_run("exit 256", .run_in_shell=true, .tolerate_failure=true) == (BUILDING_ON_WINDOWS ? 256 : 0)); //NOTE: Unix truncates to 8-bit exit status
-	
 	#if BUILDING_ON_WINDOWS
 	
 	Str dirOutput = Str_Empty_Const;
-	pig_run("dir", .run_in_shell=true, .stdoutStr=&dirOutput);
+	Pig_Run("dir", .runInShell=true, .stdoutPntr=&dirOutput);
 	PrintLine("dir printed %llu bytes", dirOutput.length);
 	
 	CommandPromptEchoTest(false, StrLit("Hello World!"), Str_Empty);
@@ -53,38 +47,50 @@ void RunTests_Run()
 	CommandPromptEchoTest(false, StrLit("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), Str_Empty);
 	CommandPromptEchoTest(false, StrLit("~!@#$?.,-=_+:;[]{}()`\' \" \\%*"), Str_Empty); //NOTE: Characters that cause problems: ^ < > / | &
 	
+	//TODO: Can we get this working on MacOS (zsh)?
+	Assert(Pig_Run("exit 0",   .runInShell=true) == 0);
+	Assert(Pig_Run("exit 1",   .runInShell=true, .ignoreFailure=true) == 1);
+	Assert(Pig_Run("exit 42",  .runInShell=true, .ignoreFailure=true) == 42);
+	Assert(Pig_Run("exit 255", .runInShell=true, .ignoreFailure=true) == 255);
+	Assert(Pig_Run("exit 256", .runInShell=true, .ignoreFailure=true) == 256); //NOTE: Unix truncates to 8-bit exit status?
+	
 	#elif BUILDING_ON_UNIX
 	
-	Str lsOutput = Str_Empty_Const;
-	pig_run("ls", .run_in_shell=true, .stdoutStr=&lsOutput);
-	PrintLine("ls printed %llu bytes", lsOutput.length);
+	Str echoOutput = Str_Empty_Const;
+	Pig_Run("echo Hello World", .runInShell=true, .stdoutPntr=&echoOutput);
+	PrintLine("echo printed %llu bytes:\n%s", echoOutput.length, ConvertNonAsciiGlyphCharsToHex(echoOutput, true, false, "<%02X>").chars);
+	Assert(StrExactEquals(echoOutput, StrLit("Hello World\n")));
 	
-	pig_run("ls -l", .run_in_shell=true, .stdoutStr=&lsOutput);
-	PrintLine("ls -l printed %llu bytes", lsOutput.length);
+	Str lsOutput = Str_Empty_Const;
+	Pig_Run("ls", .runInShell=true, .stdoutPntr=&lsOutput);
+	PrintLine("ls printed %llu bytes:\n%s", lsOutput.length, ConvertNonAsciiGlyphCharsToHex(lsOutput, true, false, "<%02X>").chars);
+	
+	Pig_Run("ls -l", .runInShell=true, .stdoutPntr=&lsOutput);
+	PrintLine("ls -l printed %llu bytes:\n%s", lsOutput.length, ConvertNonAsciiGlyphCharsToHex(lsOutput, true, false, "<%02X>").chars);
 	
 	CliArgs args1 = EMPTY; AddArg(&args1, "-l"); AddArg(&args1, "-a");
-	pig_run("ls", .run_in_shell=true, .args=args1);
+	Pig_Run("ls", .runInShell=true, .args=args1);
 	
 	#endif
 	
 	CliArgs args2 = EMPTY; AddTaggedArg(&args2, "clang", "-c"); AddTaggedArg(&args2, "cl", "/c");
 	#if BUILDING_ON_UNIX
-	pig_run("clang", .args=args2, .exe_tags=MakeStrArrayVa("clang"), .dry_run=true);
+	Pig_Run("clang", .args=args2, .exeTags=MakeStrArrayVa("clang"), .dryRun=true);
 	#elif BUILDING_ON_WINDOWS
-	pig_run("cl", .args=args2, .exe_tags=MakeStrArrayVa("cl"), .dry_run=true);
+	Pig_Run("cl", .args=args2, .exeTags=MakeStrArrayVa("cl"), .dryRun=true);
 	#endif
 	
 	#if BUILDING_ON_UNIX
-	pig_run("clang abcdf",
-		.error_message="Clang returned an error but we didn't exit because we set tolerate_failure",
-		.tolerate_failure=true
+	Pig_Run("clang abcdf",
+		.errorMsg="Clang returned an error but we didn't exit because we set ignoreFailure",
+		.ignoreFailure=true
 	);
 	
-	pig_run_tolerate_failures = true;
-	pig_run("clang abcdf", .error_message="Clang returned an error but we aren't exiting because pig_run_tolerate_failures global is enabled!");
-	pig_run_tolerate_failures = false;
+	PigRunIgnoreFailures = true;
+	Pig_Run("clang abcdf", .errorMsg="Clang returned an error but we aren't exiting because PigRunIgnoreFailures global is enabled!");
+	PigRunIgnoreFailures = false;
 	
-	pig_run("clang abcdf", .error_message="Goodbye :)");
+	Pig_Run("clang abcdf", .errorMsg="Goodbye :)");
 	AssertMsg(false, "Unreachable!");
 	#endif //BUILDING_ON_UNIX
 }

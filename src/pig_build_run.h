@@ -9,6 +9,10 @@ Description:
 	** and killing or monitoring their state
 */
 
+//TODO: Do we want some way to switch back to using `system(...)` instead of CreateProcessW and posix_spawnp?
+//TODO: Figure out how we want to handle stdout converstion from UTF-16/USC2 in some programs on Windows
+//      The current approach in ConvertWin32CodepageBufferToUtf8 is probablty not good
+
 #ifndef _PIG_BUILD_RUN_H
 #define _PIG_BUILD_RUN_H
 
@@ -23,48 +27,48 @@ Description:
 #include "pig_build_unicode.h"
 
 //TODO: Do we need to do any markup on globals?
-bool pig_run_tolerate_failures = false;
+bool PigRunIgnoreFailures = false;
 
-typedef struct pig_run_args pig_run_args;
-struct pig_run_args
+typedef struct PigRunArgs PigRunArgs;
+struct PigRunArgs
 {
 	CliArgs args;
-	StrArray exe_tags;
-	const char* error_message;
-	bool tolerate_failure;
-	bool print_cmd;
-	bool print_exit_code;
-	bool dry_run;
-	bool run_in_shell;
-	Str* stdoutStr;
-	Str* stderrStr;
+	StrArray exeTags;
+	const char* errorMsg;
+	bool ignoreFailure;
+	bool printCmd;
+	bool printExitCode;
+	bool dryRun;
+	bool runInShell;
+	Str* stdoutPntr;
+	Str* stderrPntr;
 	//TODO: silent? no_stdout? no_stderr?
 };
-typedef struct { pig_run_args wrapped; } pig_run_args_wrapper;
-#define pig_run(executablePathNt, ...) pig_run_(MakeStrNt(executablePathNt), INIT(pig_run_args_wrapper){{ __VA_ARGS__ }}.wrapped)
+typedef struct { PigRunArgs wrapped; } PigRunArgs_wrapper;
+#define Pig_Run(executablePathNt, ...) PigRunStr(MakeStrNt(executablePathNt), INIT(PigRunArgs_wrapper){{ __VA_ARGS__ }}.wrapped)
 
 #if BUILDING_ON_WINDOWS
-int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args);
+int Pig_Run_Win32(Str joinedExecutableAndArgsStr, PigRunArgs* args);
 #endif
 #if BUILDING_ON_UNIX
-int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args);
+int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args);
 #endif
 
-int pig_run_(Str executablePath, pig_run_args args)
+int PigRunStr(Str executablePath, PigRunArgs args)
 {
-	Str joinedExecutableAndArgsStr = (args.args.array.length > 0) ? FilterAndJoinCliArgsList(executablePath, &args.args, &args.exe_tags) : CopyStr(executablePath);
+	Str joinedExecutableAndArgsStr = (args.args.array.length > 0) ? FilterAndJoinCliArgsList(executablePath, &args.args, &args.exeTags) : CopyStr(executablePath);
 	
-	if (PigBuildDebugMode || args.print_cmd)
+	if (PigBuildDebugMode || args.printCmd)
 	{
-		u64 numMatchingArgs = GetNumMatchingArgs(&args.args, &args.exe_tags);
-		if (args.exe_tags.length > 0)
+		u64 numMatchingArgs = GetNumMatchingArgs(&args.args, &args.exeTags);
+		if (args.exeTags.length > 0)
 		{
 			PrintLine(">> Matched %llu/%llu argument%s on %llu tag%s for %.*s",
 				numMatchingArgs, args.args.array.length, Plural(numMatchingArgs, "s"),
-				args.exe_tags.length, Plural(args.exe_tags.length, "s"),
+				args.exeTags.length, Plural(args.exeTags.length, "s"),
 				StrPrint(executablePath)
 			);
-			// for (u64 tIndex = 0; tIndex < args.exe_tags.length; tIndex++){ PrintLine("\tTag[%llu]: \"%.*s\"", tIndex, StrPrint(args.exe_tags.strings[tIndex])); }
+			// for (u64 tIndex = 0; tIndex < args.exeTags.length; tIndex++){ PrintLine("\tTag[%llu]: \"%.*s\"", tIndex, StrPrint(args.exeTags.strings[tIndex])); }
 		}
 		else
 		{
@@ -74,9 +78,9 @@ int pig_run_(Str executablePath, pig_run_args args)
 		PrintLine(">> %s", joinedExecutableAndArgsStr.chars);
 	}
 	
-	if (args.dry_run)
+	if (args.dryRun)
 	{
-		if (!PigBuildDebugMode && !args.print_cmd) { PrintLine(">> %s", joinedExecutableAndArgsStr.chars); }
+		if (!PigBuildDebugMode && !args.printCmd) { PrintLine(">> %s", joinedExecutableAndArgsStr.chars); }
 		FreeStr(&joinedExecutableAndArgsStr);
 		return 0;
 	}
@@ -86,14 +90,14 @@ int pig_run_(Str executablePath, pig_run_args args)
 		fflush(stderr);
 		
 		#if BUILDING_ON_WINDOWS
-		int exitCode = pig_run_win32(joinedExecutableAndArgsStr, &args);
+		int exitCode = Pig_Run_Win32(joinedExecutableAndArgsStr, &args);
 		#elif BUILDING_ON_UNIX
-		int exitCode = pig_run_unix(joinedExecutableAndArgsStr, &args);
+		int exitCode = Pig_Run_Unix(joinedExecutableAndArgsStr, &args);
 		#else
 		#error pig_run doesn't have an implementation for the current platform!
 		#endif
 		
-		if (PigBuildDebugMode || args.print_exit_code) { PrintLine("Exit Code: %d", exitCode); }
+		if (PigBuildDebugMode || args.printExitCode) { PrintLine("Exit Code: %d", exitCode); }
 		
 		if (exitCode != 0)
 		{
@@ -103,11 +107,11 @@ int pig_run_(Str executablePath, pig_run_args args)
 				joinedExecutableAndArgsStr.chars
 			);
 			
-			if (!IsEmptyNt(args.error_message)) { PrintLine_E("%s", args.error_message); }
+			if (!IsEmptyNt(args.errorMsg)) { PrintLine_E("%s", args.errorMsg); }
 			
-			if (!args.tolerate_failure && !pig_run_tolerate_failures)
+			if (!args.ignoreFailure && !PigRunIgnoreFailures)
 			{
-				if (IsEmptyNt(args.error_message)) { Assert(exitCode == 0); }
+				if (IsEmptyNt(args.errorMsg)) { Assert(exitCode == 0); }
 				else { exit(exitCode); }
 			}
 		}
@@ -122,17 +126,17 @@ int pig_run_(Str executablePath, pig_run_args args)
 // +--------------------------------------------------------------+
 #if BUILDING_ON_WINDOWS
 
-typedef struct pig_run_pipe_servicer_context pig_run_pipe_servicer_context;
-struct pig_run_pipe_servicer_context
+typedef struct PigRunWin32PipeServicerCtx PigRunWin32PipeServicerCtx;
+struct PigRunWin32PipeServicerCtx
 {
 	HANDLE readHandle;
 	HANDLE writeHandle; //if set: the received bytes are forwarded to this handle through WriteFile
 	Array_u8 buffer; //if writeHandle is NOT set, then we push bytes into this array as we receive them
 };
 
-static DWORD WINAPI pig_run_pipe_servicer(void* contextPntr)
+static DWORD WINAPI PigRunWin32PipeServicer(void* contextPntr)
 {
-	pig_run_pipe_servicer_context* context = (pig_run_pipe_servicer_context*)contextPntr;
+	PigRunWin32PipeServicerCtx* context = (PigRunWin32PipeServicerCtx*)contextPntr;
 	u8 stackBuffer[4096];
 	DWORD numBytesRead = 0;
 	while (ReadFile(context->readHandle, &stackBuffer[0], sizeof(stackBuffer), &numBytesRead, NULL) && numBytesRead > 0)
@@ -169,8 +173,8 @@ static DWORD WINAPI pig_run_pipe_servicer(void* contextPntr)
 //      or they output ANSI only which is compatible with being treated as UTF-8.
 //      The only scenario I was really trying to handle here is a program that tries to be maximally compatible on Windows by outputting
 //      wide characters, but I don't see too many examples of that happening right now.
-//      Alternatively we could just provide an explicit option the pig_run_args that allows the calling code to decide what to treat the bytes as
-static Str convert_win32_codepage_buffer_to_utf8(UINT consoleCodepage, u64 bufferLength, const u8* bufferPntr)
+//      Alternatively we could just provide an explicit option the PigRunArgs that allows the calling code to decide what to treat the bytes as
+static Str ConvertWin32CodepageBufferToUtf8(UINT consoleCodepage, u64 bufferLength, const u8* bufferPntr)
 {
 	// MultiByteToWideChar treats a bufferLength of 0 as an error, so we return early instead
 	if (bufferLength == 0) { return Str_Empty; }
@@ -206,9 +210,9 @@ static Str convert_win32_codepage_buffer_to_utf8(UINT consoleCodepage, u64 buffe
 	return result;
 }
 
-int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
+int Pig_Run_Win32(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 {
-	bool capturingOutput = (args->stdoutStr != nullptr || args->stderrStr != nullptr);
+	bool capturingOutput = (args->stdoutPntr != nullptr || args->stderrPntr != nullptr);
 	
 	SECURITY_ATTRIBUTES securityAttribs = { .nLength=sizeof(SECURITY_ATTRIBUTES), .lpSecurityDescriptor=NULL, .bInheritHandle=TRUE };
 	HANDLE stdoutReadHandle, stdoutWriteHandle;
@@ -217,7 +221,7 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 	{
 		if (!CreatePipe(&stdoutReadHandle, &stdoutWriteHandle, &securityAttribs, /*nSize=*/0))
 		{
-			AssertMsg(false, "Failed to create stdout pipe in pig_run_win32!");
+			AssertMsg(false, "Failed to create stdout pipe in Pig_Run_Win32!");
 			return PIG_RUN_PIPE_CREATION_FAILED;
 		}
 		BOOL setHandleInfoResult1 = SetHandleInformation(stdoutReadHandle, HANDLE_FLAG_INHERIT, /*dwFlags=*/0);
@@ -225,7 +229,7 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		
 		if (!CreatePipe(&stderrReadHandle, &stderrWriteHandle, &securityAttribs, /*nSize=*/0))
 		{
-			AssertMsg(false, "Failed to create stderr pipe in pig_run_win32!");
+			AssertMsg(false, "Failed to create stderr pipe in Pig_Run_Win32!");
 			CloseHandle(stdoutReadHandle);
 			CloseHandle(stdoutWriteHandle);
 			return PIG_RUN_PIPE_CREATION_FAILED;
@@ -235,7 +239,7 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 	}
 	
 	Str16 joinedExecutableAndArgsWideStr = EMPTY;
-	if (args->run_in_shell)
+	if (args->runInShell)
 	{
 		//TODO: we should escape joinedExecutableAndArgsStr so it can live inside the quotes
 		Str shellWrappedExecutableAndArgsStr = JoinStrings3(StrLit("cmd.exe /d /s /c \""), joinedExecutableAndArgsStr, StrLit("\""));
@@ -277,26 +281,26 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		return PIG_RUN_FAILED_TO_START;
 	}
 	
-	pig_run_pipe_servicer_context stderrServiceContext = EMPTY;
-	pig_run_pipe_servicer_context stdoutServiceContext = EMPTY;
+	PigRunWin32PipeServicerCtx stderrServiceContext = EMPTY;
+	PigRunWin32PipeServicerCtx stdoutServiceContext = EMPTY;
 	if (capturingOutput)
 	{
 		// We create a thread to service the stderr pipe while the main thread services the stdout pipe
 		stderrServiceContext.readHandle = stderrReadHandle;
-		stderrServiceContext.writeHandle = (args->stderrStr == nullptr) ? GetStdHandle(STD_ERROR_HANDLE) : INVALID_HANDLE_VALUE;
+		stderrServiceContext.writeHandle = (args->stderrPntr == nullptr) ? GetStdHandle(STD_ERROR_HANDLE) : INVALID_HANDLE_VALUE;
 		HANDLE stderrServiceThreadHandle = CreateThread(
 			NULL, //lpThreadAttributes
 			0, //dwStackSize
-			pig_run_pipe_servicer, //lpStartAddress
+			PigRunWin32PipeServicer, //lpStartAddress
 			&stderrServiceContext, //lpParameter
 			0, //dwCreationFlags
 			NULL //lpThreadId
 		);
-		AssertMsg(stderrServiceThreadHandle != NULL, "Failed to create thread to service stderr in pig_run_win32!");
+		AssertMsg(stderrServiceThreadHandle != NULL, "Failed to create thread to service stderr in Pig_Run_Win32!");
 		
 		stdoutServiceContext.readHandle = stdoutReadHandle;
-		stdoutServiceContext.writeHandle = (args->stdoutStr == nullptr) ? GetStdHandle(STD_OUTPUT_HANDLE) : INVALID_HANDLE_VALUE;
-		DWORD stdoutServiceResult = pig_run_pipe_servicer((void*)&stdoutServiceContext);
+		stdoutServiceContext.writeHandle = (args->stdoutPntr == nullptr) ? GetStdHandle(STD_OUTPUT_HANDLE) : INVALID_HANDLE_VALUE;
+		DWORD stdoutServiceResult = PigRunWin32PipeServicer((void*)&stdoutServiceContext);
 		
 		WaitForSingleObject(stderrServiceThreadHandle, INFINITE);
 		CloseHandle(stderrServiceThreadHandle);
@@ -316,24 +320,24 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		UINT consoleCodepage = GetConsoleOutputCP();
 		if (consoleCodepage != 0)
 		{
-			if (args->stdoutStr != nullptr)
+			if (args->stdoutPntr != nullptr)
 			{
-				*args->stdoutStr = convert_win32_codepage_buffer_to_utf8(consoleCodepage, stdoutServiceContext.buffer.length, stdoutServiceContext.buffer.values);
+				*args->stdoutPntr = ConvertWin32CodepageBufferToUtf8(consoleCodepage, stdoutServiceContext.buffer.length, stdoutServiceContext.buffer.values);
 			}
-			if (args->stderrStr != nullptr)
+			if (args->stderrPntr != nullptr)
 			{
-				*args->stderrStr = convert_win32_codepage_buffer_to_utf8(consoleCodepage, stderrServiceContext.buffer.length, stderrServiceContext.buffer.values);
+				*args->stderrPntr = ConvertWin32CodepageBufferToUtf8(consoleCodepage, stderrServiceContext.buffer.length, stderrServiceContext.buffer.values);
 			}
 		}
 		else
 		{
-			if (args->stdoutStr != nullptr)
+			if (args->stdoutPntr != nullptr)
 			{
-				*args->stdoutStr = CopyStr(MakeStr(stdoutServiceContext.buffer.length, stdoutServiceContext.buffer.values));
+				*args->stdoutPntr = CopyStr(MakeStr(stdoutServiceContext.buffer.length, stdoutServiceContext.buffer.values));
 			}
-			if (args->stderrStr != nullptr)
+			if (args->stderrPntr != nullptr)
 			{
-				*args->stderrStr = CopyStr(MakeStr(stderrServiceContext.buffer.length, stderrServiceContext.buffer.values));
+				*args->stderrPntr = CopyStr(MakeStr(stderrServiceContext.buffer.length, stderrServiceContext.buffer.values));
 			}
 		}
 		FreeArray_u8(&stdoutServiceContext.buffer);
@@ -357,14 +361,14 @@ int pig_run_win32(Str joinedExecutableAndArgsStr, pig_run_args* args)
 
 extern char** environ; //TODO: Do we have to implement this?
 
-int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
+int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 {
 	AssertMsg(joinedExecutableAndArgsStr.length > 0, "Called pig_run with no executable name!");
 	
 	// int exitCode = system(joinedExecutableAndArgsStr.chars);
 	// exitCode = WEXITSTATUS(exitCode);
 	
-	bool capturingOutput = (args->stdoutStr != nullptr || args->stderrStr != nullptr);
+	bool capturingOutput = (args->stdoutPntr != nullptr || args->stderrPntr != nullptr);
 	
 	int stdoutPipeHandles[2];
 	int stderrPipeHandles[2];
@@ -373,7 +377,7 @@ int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		//NOTE: We can't use pipe2 here because it's only available on MacOS 27.0 or newer, and the default target for Apple Clang in my experience is 26.0 so that's how the build.sh compiles the build_script.c
 		if (pipe(stdoutPipeHandles) != 0)
 		{
-			AssertMsg(false, "Failed to create stdout pipe in pig_run_unix!");
+			AssertMsg(false, "Failed to create stdout pipe in Pig_Run_Unix!");
 			return PIG_RUN_PIPE_CREATION_FAILED;
 		}
 		//NOTE: The separation of pipe() and fcntl() allows a potential race condition if you spawn sub-processes from other threads!
@@ -384,7 +388,7 @@ int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		
 		if (pipe(stderrPipeHandles) != 0)
 		{
-			AssertMsg(false, "Failed to create stderr pipe in pig_run_unix!");
+			AssertMsg(false, "Failed to create stderr pipe in Pig_Run_Unix!");
 			close(stdoutPipeHandles[0]); close(stdoutPipeHandles[1]);
 			return PIG_RUN_PIPE_CREATION_FAILED;
 		}
@@ -434,6 +438,8 @@ int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
 		return PIG_RUN_FAILED_TO_START;
 	}
 	
+	Array_u8 stdoutBuffer = EMPTY;
+	Array_u8 stderrBuffer = EMPTY;
 	if (capturingOutput)
 	{
 		struct pollfd pollFileDescriptors[2] = {
@@ -441,8 +447,6 @@ int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
 			{ stderrPipeHandles[0], POLLIN, 0 },
 		};
 		u8 stackBuffer[4096];
-		Array_u8 stdoutBuffer = EMPTY;
-		Array_u8 stderrBuffer = EMPTY;
 		u8 numFilesDescriptorsOpen = 2;
 		while (numFilesDescriptorsOpen > 0)
 		{
@@ -493,6 +497,11 @@ int pig_run_unix(Str joinedExecutableAndArgsStr, pig_run_args* args)
 			0 //options
 		);
 	} while(waitResult >= 0 || errno == EINTR);
+	
+	if (args->stdoutPntr != nullptr) { *args->stdoutPntr = CopyStr(MakeStr(stdoutBuffer.length, stdoutBuffer.values)); }
+	if (args->stderrPntr != nullptr) { *args->stderrPntr = CopyStr(MakeStr(stderrBuffer.length, stderrBuffer.values)); }
+	FreeArray_u8(&stdoutBuffer);
+	FreeArray_u8(&stderrBuffer);
 	
 	FreeArray_CStr(&argvCStrs);
 	FreeStrArray(&argvStrs);
