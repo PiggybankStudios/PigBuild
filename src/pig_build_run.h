@@ -23,7 +23,7 @@ Description:
 #include "pig_build_str.h"
 #include "pig_build_array.h"
 #include "pig_build_str_array.h"
-#include "pig_build_arg_list.h"
+#include "pig_build_cli_args.h"
 #include "pig_build_unicode.h"
 
 //TODO: Do we need to do any markup on globals?
@@ -33,15 +33,16 @@ typedef struct PigRunArgs PigRunArgs;
 struct PigRunArgs
 {
 	CliArgs args;
-	StrArray exeTags;
+	StrArray tags;
 	const char* errorMsg;
-	bool ignoreFailure;
-	bool printCmd;
+	bool ignoreFailure; //(similar to PigRunIgnoreFailures) Allows continued execution after a failure exit code (the default behavior is to exit the build)
+	bool printCmd; //(similar to PigBuildDebugMode) Prints infrmation about what arguments matched tags and then the full argument string to the console as ">> [CMD]"
 	bool printExitCode;
-	bool dryRun;
+	bool dryRun; //Don't actually run the command, filter the args and print the command that would have run as ">> [CMD]"
 	bool runInShell;
 	Str* stdoutPntr;
 	Str* stderrPntr;
+	bool dontAutoAddExeTag;
 	//TODO: silent? no_stdout? no_stderr?
 };
 typedef struct { PigRunArgs wrapped; } PigRunArgs_wrapper;
@@ -56,19 +57,24 @@ int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args);
 
 int PigRunStr(Str executablePath, PigRunArgs args)
 {
-	Str joinedExecutableAndArgsStr = (args.args.array.length > 0) ? FilterAndJoinCliArgsList(executablePath, &args.args, &args.exeTags) : CopyStr(executablePath);
+	StrArray exeTags = EMPTY;
+	if (!args.dontAutoAddExeTag) { AddStr(&exeTags, GetFileNamePart(executablePath, false)); }
+	AddStrArray(&exeTags, &args.tags);
+	Str joinedExecutableAndArgsStr = (args.args.array.length > 0)
+		? FilterAndJoinCliArgsList(executablePath, &args.args, &exeTags)
+		: CopyStr(executablePath);
 	
 	if (PigBuildDebugMode || args.printCmd)
 	{
-		u64 numMatchingArgs = GetNumMatchingArgs(&args.args, &args.exeTags);
-		if (args.exeTags.length > 0)
+		u64 numMatchingArgs = GetNumMatchingArgs(&args.args, &exeTags);
+		if (exeTags.length > 0)
 		{
 			PrintLine(">> Matched %llu/%llu argument%s on %llu tag%s for %.*s",
 				numMatchingArgs, args.args.array.length, Plural(numMatchingArgs, "s"),
-				args.exeTags.length, Plural(args.exeTags.length, "s"),
+				exeTags.length, Plural(exeTags.length, "s"),
 				StrPrint(executablePath)
 			);
-			// for (u64 tIndex = 0; tIndex < args.exeTags.length; tIndex++){ PrintLine("\tTag[%llu]: \"%.*s\"", tIndex, StrPrint(args.exeTags.strings[tIndex])); }
+			// for (u64 tIndex = 0; tIndex < exeTags.length; tIndex++){ PrintLine("\tTag[%llu]: \"%.*s\"", tIndex, StrPrint(args.exeTags.strings[tIndex])); }
 		}
 		else
 		{
@@ -97,23 +103,21 @@ int PigRunStr(Str executablePath, PigRunArgs args)
 		#error pig_run doesn't have an implementation for the current platform!
 		#endif
 		
-		if (PigBuildDebugMode || args.printExitCode) { PrintLine("Exit Code: %d", exitCode); }
-		
 		if (exitCode != 0)
 		{
-			PrintLine_E("ERROR: \"%.*s\" exited with code %d\nCmd >> %s",
-				StrPrint(executablePath),
-				exitCode,
-				joinedExecutableAndArgsStr.chars
-			);
+			bool shouldExit = (!args.ignoreFailure && !PigRunIgnoreFailures);
+			if (args.printExitCode || shouldExit)
+			{
+				PrintLine_E("ERROR: \"%.*s\" exited with code %d\nCmd >> %s",
+					StrPrint(executablePath),
+					exitCode,
+					joinedExecutableAndArgsStr.chars
+				);
+			}
 			
 			if (!IsEmptyNt(args.errorMsg)) { PrintLine_E("%s", args.errorMsg); }
 			
-			if (!args.ignoreFailure && !PigRunIgnoreFailures)
-			{
-				if (IsEmptyNt(args.errorMsg)) { Assert(exitCode == 0); }
-				else { exit(exitCode); }
-			}
+			if (shouldExit) { exit(exitCode); }
 		}
 		
 		FreeStr(&joinedExecutableAndArgsStr);
@@ -359,14 +363,12 @@ int Pig_Run_Win32(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 // +--------------------------------------------------------------+
 #if BUILDING_ON_UNIX
 
-extern char** environ; //TODO: Do we have to implement this?
+// This is implemented by the compiler and contains our environment variables. We pass these forward to the subprocesses we start
+extern char** environ;
 
 int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 {
 	AssertMsg(joinedExecutableAndArgsStr.length > 0, "Called pig_run with no executable name!");
-	
-	// int exitCode = system(joinedExecutableAndArgsStr.chars);
-	// exitCode = WEXITSTATUS(exitCode);
 	
 	bool capturingOutput = (args->stdoutPntr != nullptr || args->stderrPntr != nullptr);
 	
@@ -507,8 +509,6 @@ int Pig_Run_Unix(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 	FreeStrArray(&argvStrs);
 	return WIFEXITED(exitCode) ? WEXITSTATUS(exitCode) : 128 + WTERMSIG(exitCode);
 }
-
-
 
 #endif
 

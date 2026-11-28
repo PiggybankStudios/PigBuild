@@ -1,5 +1,5 @@
 /*
-File:   pig_build_arg_list.h
+File:   pig_build_cli_args.h
 Author: Taylor Robbins
 Date:   06\16\2025
 Description:
@@ -32,8 +32,8 @@ Description:
 	**     runs for a short time, memory can just get freed when the build ends
 */
 
-#ifndef _PIG_BUILD_ARG_LIST_H
-#define _PIG_BUILD_ARG_LIST_H
+#ifndef _PIG_BUILD_CLI_ARGS_H
+#define _PIG_BUILD_CLI_ARGS_H
 
 #include "pig_build_base.h"
 #include "pig_build_str.h"
@@ -246,4 +246,134 @@ Str FilterAndJoinCliArgsList(Str prefix, const CliArgs* args, StrArray* tagsList
 	return result;
 }
 
-#endif //  _PIG_BUILD_ARG_LIST_H
+// Every string is treated as a separate argument (the format strings should not contain "[VAL]" placeholder)
+#define MakeCliArgsVa(...) MakeCliArgsVa_(false, ##__VA_ARGS__, (const char*)0)
+// Pass pairs of string-literals where the first string is the format and the second string is the value.
+// If the format doesn't require a value then just pass "" (NOT nullptr)
+#define MakeValueCliArgsVa(...) MakeCliArgsVa_(true, ##__VA_ARGS__, (const char*)0)
+CliArgs MakeCliArgsVa_(int passingValues, ...)
+{
+	CliArgs result = EMPTY;
+	va_list args;
+	va_start(args, passingValues); //omitting second argument here is available after C23
+	while (true)
+	{
+		const char* formatStrNt = va_arg(args, const char*);
+		if (formatStrNt == nullptr) { break; }
+		
+		if (passingValues)
+		{
+			const char* valueStrNt = va_arg(args, const char*);
+			AssertFmt(valueStrNt != nullptr, "Expected even number of null-terminated strings in MakeCliArgsVa. Missing string after \"%s\"!", formatStrNt);
+			
+			if (!IsEmptyNt(valueStrNt)) { AddArgNt(&result, formatStrNt, valueStrNt); }
+			else { AddArg(&result, formatStrNt); }
+		}
+		else { AddArg(&result, formatStrNt); }
+	}
+	va_end(args);
+	return result;
+}
+
+// Every string is treated as a separate argument (the format strings should not contain "[VAL]" placeholder)
+#define AddCliArgsVa(argsPntr, ...) AddCliArgsVa_(false, (argsPntr), ##__VA_ARGS__, (const char*)0)
+// Pass pairs of string-literals where the first string is the format and the second string is the value.
+// If the format doesn't require a value then just pass "" (NOT nullptr)
+#define AddValueCliArgsVa(argsPntr, ...) AddCliArgsVa_(true, (argsPntr), ##__VA_ARGS__, (const char*)0)
+void AddCliArgsVa_(int passingValues, CliArgs* argsPntr, ...)
+{
+	va_list args;
+	va_start(args, argsPntr); //omitting second argument here is available after C23
+	while (true)
+	{
+		const char* formatStrNt = va_arg(args, const char*);
+		if (formatStrNt == nullptr) { break; }
+		
+		if (passingValues)
+		{
+			const char* valueStrNt = va_arg(args, const char*);
+			AssertFmt(valueStrNt != nullptr, "Expected even number of null-terminated strings in AddCliArgsVa. Missing string after \"%s\"!", formatStrNt);
+			
+			if (!IsEmptyNt(valueStrNt)) { AddArgNt(argsPntr, formatStrNt, valueStrNt); }
+			else { AddArg(argsPntr, formatStrNt); }
+		}
+		else { AddArg(argsPntr, formatStrNt); }
+	}
+	va_end(args);
+}
+
+// Pass triplets of string-literals where
+//  the first string is a tag include/exclude list,
+//  the second string is the format,
+//  and the third string is the value.
+// If the format doesn't require a value then just pass "" (NOT nullptr). Same with if you want to pass an untagged argument
+#define MakeTaggedCliArgsVa(...) MakeTaggedCliArgsVa_(0, ##__VA_ARGS__, (const char*)0)
+CliArgs MakeTaggedCliArgsVa_(int firstArgument, ...)
+{
+	CliArgs result = EMPTY;
+	va_list args;
+	va_start(args, firstArgument); //omitting second argument here is available after C23
+	while (true)
+	{
+		const char* includeExcludeTagsStrNt = va_arg(args, const char*);
+		if (includeExcludeTagsStrNt == nullptr) { break; }
+		
+		const char* formatStrNt = va_arg(args, const char*);
+		AssertFmt(formatStrNt != nullptr, "Expected mulitple of 3 number of null-terminated strings in MakeTaggedCliArgsVa. Missing string after \"%s\"!", includeExcludeTagsStrNt);
+		if (formatStrNt == nullptr) { break; }
+		
+		const char* valueStrNt = va_arg(args, const char*);
+		AssertFmt(valueStrNt != nullptr, "Expected mulitple of 3 number of null-terminated strings in MakeTaggedCliArgsVa. Missing string after \"%s\"!", formatStrNt);
+		
+		if (!IsEmptyNt(includeExcludeTagsStrNt))
+		{
+			if (!IsEmptyNt(valueStrNt)) { AddTaggedArgNt(&result, includeExcludeTagsStrNt, formatStrNt, valueStrNt); }
+			else { AddTaggedArg(&result, includeExcludeTagsStrNt, formatStrNt); }
+		}
+		else
+		{
+			if (!IsEmptyNt(valueStrNt)) { AddArgNt(&result, formatStrNt, valueStrNt); }
+			else { AddArg(&result, formatStrNt); }
+		}
+	}
+	va_end(args);
+	return result;
+}
+
+// Pass triplets of string-literals where
+//  the first string is a tag include/exclude list,
+//  the second string is the format,
+//  and the third string is the value.
+// If the format doesn't require a value then just pass "" (NOT nullptr). Same with if you want to pass an untagged argument
+#define AddTaggedCliArgsVa(argsPntr, ...) AddTaggedCliArgsVa_((argsPntr), ##__VA_ARGS__, (const char*)0)
+void AddTaggedCliArgsVa_(CliArgs* argsPntr, ...)
+{
+	va_list args;
+	va_start(args, argsPntr); //omitting second argument here is available after C23
+	while (true)
+	{
+		const char* includeExcludeTagsStrNt = va_arg(args, const char*);
+		if (includeExcludeTagsStrNt == nullptr) { break; }
+		
+		const char* formatStrNt = va_arg(args, const char*);
+		AssertFmt(formatStrNt != nullptr, "Expected mulitple of 3 number of null-terminated strings in AddTaggedCliArgsVa. Missing string after \"%s\"!", includeExcludeTagsStrNt);
+		if (formatStrNt == nullptr) { break; }
+		
+		const char* valueStrNt = va_arg(args, const char*);
+		AssertFmt(valueStrNt != nullptr, "Expected mulitple of 3 number of null-terminated strings in AddTaggedCliArgsVa. Missing string after \"%s\"!", formatStrNt);
+		
+		if (!IsEmptyNt(includeExcludeTagsStrNt))
+		{
+			if (!IsEmptyNt(valueStrNt)) { AddTaggedArgNt(argsPntr, includeExcludeTagsStrNt, formatStrNt, valueStrNt); }
+			else { AddTaggedArg(argsPntr, includeExcludeTagsStrNt, formatStrNt); }
+		}
+		else
+		{
+			if (!IsEmptyNt(valueStrNt)) { AddArgNt(argsPntr, formatStrNt, valueStrNt); }
+			else { AddArg(argsPntr, formatStrNt); }
+		}
+	}
+	va_end(args);
+}
+
+#endif //  _PIG_BUILD_CLI_ARGS_H

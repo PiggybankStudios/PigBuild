@@ -13,7 +13,7 @@ Description:
 #include "pig_build_base.h"
 #include "pig_build_str.h"
 #include "pig_build_compiler_flags.h"
-#include "pig_build_arg_list.h"
+#include "pig_build_cli_args.h"
 #include "pig_build_misc.h"
 
 #define FILENAME_ORCA_SDK_PATH  "orca_sdk_path.txt"

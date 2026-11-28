@@ -68,16 +68,21 @@ void RunTests_Run()
 	Pig_Run("ls -l", .runInShell=true, .stdoutPntr=&lsOutput);
 	PrintLine("ls -l printed %llu bytes:\n%s", lsOutput.length, ConvertNonAsciiGlyphCharsToHex(lsOutput, true, false, "<%02X>").chars);
 	
-	CliArgs args1 = EMPTY; AddArg(&args1, "-l"); AddArg(&args1, "-a");
-	Pig_Run("ls", .runInShell=true, .args=args1);
+	Pig_Run("ls", .runInShell=true, .args=MakeCliArgsVa("-l", "", "-a", ""));
 	
 	#endif
 	
-	CliArgs args2 = EMPTY; AddTaggedArg(&args2, "clang", "-c"); AddTaggedArg(&args2, "cl", "/c");
-	#if BUILDING_ON_UNIX
-	Pig_Run("clang", .args=args2, .exeTags=MakeStrArrayVa("clang"), .dryRun=true);
-	#elif BUILDING_ON_WINDOWS
-	Pig_Run("cl", .args=args2, .exeTags=MakeStrArrayVa("cl"), .dryRun=true);
+	CliArgs taggedArgs = MakeTaggedCliArgsVa(
+		"clang", "-c", "",
+		"cl",    "/c", "",
+		"clang", "-Wno-[VAL]", "unused-variable",
+		"cl",    "/wd[VAL]",   "4189",
+		nullptr
+	);
+	#if BUILDING_ON_WINDOWS
+	Pig_Run("cl",    .args=taggedArgs, .dryRun=true);
+	#elif BUILDING_ON_UNIX
+	Pig_Run("clang", .args=taggedArgs, .dryRun=true);
 	#endif
 	
 	#if BUILDING_ON_UNIX

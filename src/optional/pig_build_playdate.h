@@ -14,7 +14,7 @@ Description:
 #include "pig_build_base.h"
 #include "pig_build_str.h"
 #include "pig_build_compiler_flags.h"
-#include "pig_build_arg_list.h"
+#include "pig_build_cli_args.h"
 
 #define EXE_PDC "pdc"
 #define EXE_ARM_GCC "arm-none-eabi-gcc" //we use this when compiling for the Playdate device

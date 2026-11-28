@@ -43,7 +43,7 @@ The code in this repo used to live in [PigCore](https://github.com/PiggybankStud
 	
 	* `#include "pig_build_tags.h"` - Tags are an optional system built into `CliArgs` that allows us to put all out arguments into one list that conditionally apply to each compiler invocation based on the matching of `includeTags` and `excludeTags`. This file just `#define`s a basic set of tag strings like `T_MSVC_CL`, `T_LINUX`, `T_LANG_C` etc.
 	
-	* `#include "pig_build_arg_list.h"` - Contains the `CliArgs` structure which acts like a `StrArray` but with more features that make it easier for us to handle common problems with authoring program arguments. For example it contains logic for escaping quoted strings properly and a system of `includeTags` and `excludeTags` that can be used to conditionally apply arguments to each compiler invocation. This list can be passed directly to `RunCliProgram` in `pig_build_misc.h`
+	* `#include "pig_build_cli_args.h"` - Contains the `CliArgs` structure which acts like a `StrArray` but with more features that make it easier for us to handle common problems with authoring program arguments. For example it contains logic for escaping quoted strings properly and a system of `includeTags` and `excludeTags` that can be used to conditionally apply arguments to each compiler invocation. This list can be passed directly to `RunCliProgram` in `pig_build_misc.h`
 	
 	* `#include "pig_build_misc.h"` - Contains extra helper functions and types that don't belong in any other file. Things like `RunCliProgram`, `LineParser`, `TwoPassPrint`, etc.
 	
