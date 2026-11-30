@@ -76,9 +76,6 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 		do {} while(0)
 	LOAD_CONFIG(DEBUG_BUILD);
 	LOAD_CONFIG(BUILD_INTO_SINGLE_UNIT);
-	// LOAD_CONFIG(BUILD_WINDOWS);
-	// LOAD_CONFIG(BUILD_LINUX);
-	// LOAD_CONFIG(BUILD_OSX);
 	LOAD_CONFIG(BUILD_THIS_PLATFORM);
 	LOAD_CONFIG(BUILD_LINUX_VIA_WSL);
 	LOAD_CONFIG(BUILD_SHADERS);
@@ -322,7 +319,6 @@ int BuildPigCoreGuiApplication(StrArray* cliArgs, Str buildConfigContents, Str a
 			AssertFileExist(StrLit("piggen"), true);
 			WriteLine("[Built piggen for OSX!]");
 		}
-		//TODO: Add OSX support
 	}
 	
 	// +--------------------------------------------------------------+
