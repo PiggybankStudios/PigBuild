@@ -9,6 +9,18 @@ Description:
 	** and killing or monitoring their state
 */
 
+//TODO: Implement runInShell on Unix
+//TODO: Forward stdout/stderr to console if the other one is being captured
+//TODO: Maybe fix the waidpid loop condition?
+//TODO: Can we not compile with `-std=gnu2x`? Will that ever cause us problems?
+//TODO: Print a message when spawning fails on Unix?
+//TODO: Free exeTags in PigRunStr?
+//TODO: Loop over exeTags instead of args.tags when printTags is enabled
+//TODO: Should we make sure .bat/.cmd files are able to be run on Windows? (Because CreateProcessW has a NULL application name?)
+//TODO: Handle exe paths that have spaces? Should we put quotes around it automatically?
+//TODO: Long-living grandchildren can cause problems? Try `cl /Zi` which spawns `mspdbsrv.exe`?
+//TODO: Free the read file descriptors when poll fails with something besides EINTR
+
 //TODO: One UNIX: We need to strip quotes and unescape characters inside because that's what the shell did for us before!
 //TODO: Do we want some way to switch back to using `system(...)` instead of CreateProcessW and posix_spawnp?
 //TODO: Figure out how we want to handle stdout converstion from UTF-16/USC2 in some programs on Windows
@@ -50,6 +62,7 @@ struct PigRunArgs
 	bool dontAutoAddExeTag;
 };
 typedef struct { PigRunArgs wrapped; } PigRunArgs_wrapper;
+
 #define Pig_Run(executablePathNt, ...) PigRunStr(MakeStrNt(executablePathNt), INIT(PigRunArgs_wrapper){{ __VA_ARGS__ }}.wrapped)
 
 #if BUILDING_ON_WINDOWS
@@ -271,7 +284,7 @@ int Pig_Run_Win32(Str joinedExecutableAndArgsStr, PigRunArgs* args)
 	Str16 joinedExecutableAndArgsWideStr = EMPTY;
 	if (args->runInShell)
 	{
-		//TODO: we should escape joinedExecutableAndArgsStr so it can live inside the quotes
+		//NOTE: We don't need to escape the string inside the quotes because /s only removes first and last quotation marks and doesn't unescape anything in-between
 		Str shellWrappedExecutableAndArgsStr = JoinStrings3(StrLit("cmd.exe /d /s /c \""), joinedExecutableAndArgsStr, StrLit("\""));
 		joinedExecutableAndArgsWideStr = Utf8ToUtf16Str(shellWrappedExecutableAndArgsStr);
 		FreeStr(&shellWrappedExecutableAndArgsStr);
